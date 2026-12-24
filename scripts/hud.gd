@@ -73,7 +73,7 @@ func _draw_title() -> void:
 	_centered("You are the only thing in their way: one movable concrete bollard.", 302, 24, Color.WHITE)
 	_centered("Move with WASD or the arrow keys", 360, 24, Color.WHITE)
 	_centered("Hold Space to plant yourself before impact and take little or no damage", 394, 24, Color.WHITE)
-	_centered("Arrows show where the next vehicles will come from", 428, 24, Color.WHITE)
+	_centered("Arrows show where vehicles will come from, and light up until they arrive", 428, 24, Color.WHITE)
 	_centered("Big red arrows mean a truck: only a planted bollard stops it", 462, 24, Color("ffb3a8"))
 	_centered("Mulled wine repairs you, and a wave without anybody hurt earns a bonus", 496, 24, Color.WHITE)
 	_centered("Press Enter to start", 560, 32, GOLD)

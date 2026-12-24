@@ -27,6 +27,7 @@ var wrecked := false
 var smashed_through := false
 var color: Color
 var age := 0.0
+var total_time := 0.0  # from the first warning until it reaches the market
 
 
 func setup(owner_game: Game, edge: Vector2, direction: Vector2, vehicle_kind: Kind, wave: int) -> void:
@@ -40,6 +41,7 @@ func setup(owner_game: Game, edge: Vector2, direction: Vector2, vehicle_kind: Ki
 	warning = maxf(0.9, 2.1 - wave * 0.09)
 	color = COLORS.pick_random()
 	position = entry - heading * RUN_UP
+	total_time = warning + (RUN_UP - size.x / 2) / speed
 	rotation = heading.angle()
 
 
@@ -158,8 +160,9 @@ func _draw() -> void:
 				Color(1, 0.95, 0.7, 0.16))
 
 
+## The arrows light up one after the other, and blink once the vehicle is about to arrive.
 func _draw_warning() -> void:
-	var alpha := 0.55 + 0.45 * sin(age * 14.0)
+	var lit := 1.0 + 3.0 * age / total_time
 	# Trucks differ in size as well as colour, for players who cannot tell red from orange.
 	var is_truck := kind == Kind.TRUCK
 	var tint := Color("ff2e2e") if is_truck else Color("ff9f1c")
@@ -168,5 +171,10 @@ func _draw_warning() -> void:
 	var tip := (entry - position).dot(heading) - 20.0
 	for i in 3:
 		var x := tip - i * (24.0 if is_truck else 20.0)
+		var alpha := 0.25
+		if lit >= 3.0:
+			alpha = 0.75 + 0.25 * sin(age * 24.0)
+		elif 3 - i <= int(lit):
+			alpha = 1.0
 		draw_polyline(PackedVector2Array([Vector2(x - half * 0.8, -half), Vector2(x, 0), Vector2(x - half * 0.8, half)]),
 			Color(tint, alpha), 13.0 if is_truck else 8.0)

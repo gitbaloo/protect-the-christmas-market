@@ -25,7 +25,7 @@ func _run() -> void:
 		_test_keyboard, _test_gamepad_on_any_port, _test_movement, _test_planting,
 		_test_vehicle_against_bollard, _test_feedback, _test_truck_can_be_caught_again,
 		_test_every_entrance_can_be_held, _test_visitors_get_hurt_without_help,
-		_test_visitors_never_get_stuck, _test_traffic_never_overlaps, _test_driving_into_a_wreck,
+		_test_visitors_never_get_stuck, _test_visitors_walk_around_the_bollard, _test_arrows_count_down, _test_traffic_never_overlaps, _test_driving_into_a_wreck,
 		_test_waves, _test_wave_with_hurt_visitors, _test_mulled_wine, _test_losing_and_best_score,
 		_test_damaged_save_file, _test_pause, _test_sound, _test_restart,
 	]
@@ -345,6 +345,41 @@ func _test_visitors_never_get_stuck() -> void:
 	# Visitors take breaks of up to 3 seconds.
 	_check(longest < 200, "everybody keeps strolling", "%.1f s without a step" % (longest / 60.0))
 	_check(outside == 0, "nobody walks through stalls", outside)
+
+
+func _test_visitors_walk_around_the_bollard() -> void:
+	await _load_title()
+	game.bollard.position = Vector2(460, 380)
+	var start := game.visitors.get_children()
+	for i in start.size():
+		var visitor: Visitor = start[i]
+		visitor.position = Vector2(460 + i % 5 - 2, 330)
+		visitor.cell = Vector2i(1, 2)
+		visitor.target = Vector2(460, 430)
+		visitor.pause = 0.0
+	var inside := 0
+	var passed_by := {}
+	for frame in 600:
+		await physics_frame
+		for visitor: Visitor in start:
+			if visitor.position.distance_to(game.bollard.position) < Visitor.RADIUS + Bollard.RADIUS - 0.05:
+				inside += 1
+			if visitor.position.y > 415:
+				passed_by[visitor] = true
+	_check(inside == 0, "nobody walks through the bollard", inside)
+	_check(passed_by.size() == start.size(), "but everybody gets past it", passed_by.size())
+
+
+func _test_arrows_count_down() -> void:
+	for kind: Vehicle.Kind in [CAR, VAN, TRUCK]:
+		await _load_quiet_game()
+		_put_bollard(Vector2(820, 500))
+		var vehicle := Vehicle.new()
+		vehicle.setup(game, game.approaches[0][0], game.approaches[0][1], kind, 5)
+		game.vehicles.add_child(vehicle)
+		await _until(func() -> bool: return vehicle.position.y + vehicle.size.x / 2 >= vehicle.entry.y)
+		_check(absf(vehicle.age - vehicle.total_time) < 0.06, "%s arrives when all arrows are lit" % Vehicle.Kind.keys()[kind],
+			[vehicle.age, vehicle.total_time])
 
 
 func _test_traffic_never_overlaps() -> void:

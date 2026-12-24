@@ -18,6 +18,7 @@ script = ExtResource("5")
 script = ExtResource("6")
 
 [node name="Visitors" type="Node2D" parent="."]
+y_sort_enabled = true
 
 [node name="Mugs" type="Node2D" parent="."]
 

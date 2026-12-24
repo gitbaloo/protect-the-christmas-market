@@ -65,8 +65,23 @@ func _physics_process(delta: float) -> void:
 			_next_target()
 			if randf() < 0.4:
 				pause = randf_range(0.5, 3.0)
+	_step_around_bollard(delta)
 	position = Market.resolve_circle(position, RADIUS)
 	scale.y = 1.0 + 0.1 * absf(sin(phase))  # a bouncy walk without having to redraw
+
+
+func _step_around_bollard(delta: float) -> void:
+	var centre := game.bollard.position
+	var reach := RADIUS + Bollard.RADIUS
+	if position.distance_to(centre) >= reach:
+		return
+	var away := centre.direction_to(position) if position != centre else Vector2.RIGHT
+	var sideways := away.orthogonal()
+	if sideways.dot(target - position) < 0.0:
+		sideways = -sideways
+	position = centre + away * reach + sideways * pace * delta
+	if target.distance_to(centre) < reach:
+		_next_target()
 
 
 func _dodge_direction() -> Vector2:
