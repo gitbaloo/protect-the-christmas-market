@@ -11,6 +11,10 @@ const SOUNDS := {
 	"drink": preload("res://audio/drink.wav"),
 	"cleared": preload("res://audio/cleared.wav"),
 	"over": preload("res://audio/over.wav"),
+	"shout_1": preload("res://audio/shout_1.wav"),
+	"shout_2": preload("res://audio/shout_2.wav"),
+	"shout_3": preload("res://audio/shout_3.wav"),
+	"shout_4": preload("res://audio/shout_4.wav"),
 }
 const MUSIC := preload("res://audio/music.ogg")
 const MUSIC_VOLUME := -14.0
@@ -34,6 +38,14 @@ func play(sound: String) -> void:
 		return
 	last_tick[sound] = Engine.get_physics_frames()
 	players[sound].play()
+
+
+## Shouts one of the attackers' slogans, unless another one can still be heard.
+func shout(index: int) -> void:
+	for i in Vehicle.SLOGANS.size():
+		if players["shout_%d" % (i + 1)].playing:
+			return
+	play("shout_%d" % (index + 1))
 
 
 func _add_player(stream: AudioStream, volume: float) -> AudioStreamPlayer:

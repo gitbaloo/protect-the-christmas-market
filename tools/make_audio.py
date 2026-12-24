@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Builds every sound in the audio folder from scratch. Needs only Python and ffmpeg.
+The shouts also need espeak-ng; without it the existing files are kept.
 
 Run from the project folder: python3 tools/make_audio.py
 The music is "O Tannenbaum", a traditional melody in the public domain.
@@ -8,6 +9,7 @@ import array
 import math
 import os
 import random
+import shutil
 import subprocess
 import wave
 
@@ -200,7 +202,27 @@ def make_music():
     os.remove(path)
 
 
+SHOUTS = ["Jihad!", "Death to the infidels!", "For the caliphate!", "No mercy for unbelievers!"]
+
+
+def make_shouts():
+    """The attackers, shouting through a loudspeaker."""
+    if not shutil.which("espeak-ng"):
+        print("espeak-ng not found, keeping the existing shouts")
+        return
+    raw = os.path.join(OUT, "shout.tmp.wav")
+    for i, text in enumerate(SHOUTS):
+        subprocess.run(["espeak-ng", "-v", "en-gb", "-s", "165", "-p", str(18 + i * 9), "-a", "200",
+            "-w", raw, text], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
+            "silenceremove=1:0:-45dB,highpass=f=380,lowpass=f=3400,volume=14dB,asoftclip=type=tanh,"
+            "aecho=0.9:0.7:90|170:0.3|0.16,loudnorm=I=-19:TP=-9:LRA=5",
+            "-ar", str(RATE), "-ac", "1", "-fflags", "+bitexact", os.path.join(OUT, f"shout_{i + 1}.wav")], check=True)
+    os.remove(raw)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    make_shouts()
     make_effects()
     make_music()

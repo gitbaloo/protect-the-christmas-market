@@ -9,6 +9,9 @@ const BRAKING := 5200.0  # also for turning, so that corners can be taken precis
 const SLIDING := 1600.0  # right after being hit
 const SLIDE_TIME := 0.25
 const PLANT_TIME := 0.15
+## Being planted for no longer than this when a vehicle hits is a perfect block.
+const PERFECT_TIME := 0.35
+const PERFECT_REPAIR := 10.0
 const MAX_INTEGRITY := 100.0
 const START := Vector2(640, 500)
 
@@ -16,6 +19,7 @@ var game: Game
 var velocity := Vector2.ZERO
 var integrity := MAX_INTEGRITY
 var plant_progress := 0.0
+var planted_time := 0.0
 var flash := 0.0
 var slide_left := 0.0
 
@@ -59,6 +63,7 @@ func _physics_process(delta: float) -> void:
 	var was_planted := planted
 	var planting := Input.is_action_pressed("plant")
 	plant_progress = move_toward(plant_progress, 1.0 if planting else 0.0, delta / PLANT_TIME)
+	planted_time = planted_time + delta if planted and was_planted else 0.0
 	if planted and not was_planted:
 		game.sfx.play("plant")
 	var direction := Vector2.ZERO

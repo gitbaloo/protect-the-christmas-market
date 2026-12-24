@@ -26,7 +26,9 @@ func _run() -> void:
 		_test_vehicle_against_bollard, _test_feedback, _test_truck_can_be_caught_again,
 		_test_every_entrance_can_be_held, _test_visitors_get_hurt_without_help,
 		_test_visitors_never_get_stuck, _test_visitors_walk_around_the_bollard, _test_arrows_count_down, _test_traffic_never_overlaps, _test_driving_into_a_wreck,
-		_test_waves, _test_wave_with_hurt_visitors, _test_mulled_wine, _test_losing_and_best_score,
+		_test_waves, _test_wave_with_hurt_visitors, _test_mulled_wine,
+		_test_gingerbread_heart, _test_perfect_block, _test_attackers_shout, _test_winning,
+	 _test_losing_and_best_score,
 		_test_damaged_save_file, _test_pause, _test_sound, _test_restart,
 	]
 	for test in tests:
@@ -393,6 +395,8 @@ func _test_traffic_never_overlaps() -> void:
 	var approaches := {}
 	while game.wave < 12:
 		await physics_frame
+		if game.state == Game.State.WON:
+			game.state = Game.State.PLAYING
 		game.hurt = 0
 		var vehicles := game.vehicles.get_children()
 		for i in vehicles.size():
@@ -495,6 +499,70 @@ func _test_mulled_wine() -> void:
 		"appears once per wave from wave 2 on", seen)
 
 
+func _test_gingerbread_heart() -> void:
+	for case: Array in [[5, 2, 0], [2, 0, 0], [0, 0, 100]]:  # hurt before, hurt after, points
+		await _load_quiet_game()
+		game.hurt = case[0]
+		game._place_mug(true)
+		_put_bollard((game.mugs.get_child(0) as Mug).position)
+		await _frames(3)
+		_check(game.hurt == case[1] and game.score == case[2], "a heart with %d hurt" % case[0], [game.hurt, game.score])
+	await _load_title()
+	game.start_game()
+	game.bollard.process_mode = Node.PROCESS_MODE_DISABLED
+	game.bollard.position = Vector2(-5000, 0)
+	var hearts := {}
+	while game.wave < 2:
+		await physics_frame
+		game.hurt = 5
+		for mug: Mug in game.mugs.get_children():
+			if mug.is_heart:
+				hearts[mug.get_instance_id()] = true
+	_check(hearts.size() == 1, "one heart per wave appears if somebody is hurt", hearts.size())
+
+
+func _test_perfect_block() -> void:
+	for kind: Vehicle.Kind in [CAR, VAN, TRUCK]:
+		await _load_quiet_game()
+		_put_bollard(_entrance(2))
+		game.bollard.integrity = 50.0
+		var vehicle := _send(kind, 2)
+		await _until(func() -> bool: return vehicle.position.y + vehicle.size.x / 2 > game.bollard.position.y - 20 - vehicle.speed * 0.3)
+		_key(KEY_SPACE, true)
+		await _until(func() -> bool: return vehicle.wrecked)
+		var points: int = Vehicle.STATS[kind][4] + 150
+		_check(is_equal_approx(game.bollard.integrity, 60.0) and game.score == points,
+			"planting in the last moment repairs, %s" % Vehicle.Kind.keys()[kind], [game.bollard.integrity, game.score])
+		_key(KEY_SPACE, false)
+
+
+func _test_attackers_shout() -> void:
+	_check(Sfx.SOUNDS.keys().filter(func(sound: String) -> bool: return "shout" in sound).size() == Vehicle.SLOGANS.size(),
+		"every slogan has a voice")
+	await _load_quiet_game()
+	game._spawn_vehicle()
+	var slogan: int = (game.vehicles.get_child(0) as Vehicle).slogan
+	_check(_heard("shout_%d" % (slogan + 1)), "an attacker is heard shouting what the bubble says")
+	game.sfx.last_tick.clear()
+	game._spawn_vehicle()
+	_check(not game.sfx.last_tick.keys().any(func(sound: String) -> bool: return "shout" in sound), "but only one at a time")
+
+
+func _test_winning() -> void:
+	await _load_quiet_game()
+	game.wave = Game.LAST_WAVE
+	game.to_spawn = 0
+	await _frames(3)
+	_check(game.state == Game.State.WON and game.score == 1500 and game.best == 1500, "the last wave wins the game", game.score)
+	await _frames(300)
+	_check(game.state == Game.State.WON and game.wave == Game.LAST_WAVE, "and the market stays safe")
+	await _tap(KEY_ENTER)
+	_check(game.state == Game.State.PLAYING and game.score == 1500, "Enter goes on with the same score", game.score)
+	_check(await _until(func() -> bool: return game.wave == Game.LAST_WAVE + 1 and game.vehicles.get_child_count() > 0),
+		"with another wave")
+	_check(game.level() == Game.LAST_WAVE, "that is no harder", game.level())
+
+
 func _test_losing_and_best_score() -> void:
 	await _load_quiet_game()
 	game.score = 500
@@ -579,7 +647,7 @@ func _test_sound() -> void:
 		game.sfx.last_tick.clear()
 		game._spawn_vehicle()
 		var vehicle: Vehicle = game.vehicles.get_child(0)
-		if game.sfx.last_tick.keys() == ["warning_truck" if vehicle.kind == TRUCK else "warning"]:
+		if _heard("warning_truck") == (vehicle.kind == TRUCK) and _heard("warning") == (vehicle.kind != TRUCK):
 			fitting += 1
 		vehicle.free()
 	_check(fitting == 40, "trucks have a warning sound of their own", fitting)

@@ -2,15 +2,18 @@ class_name Game
 extends Node2D
 ## Runs the waves, the scoring and the win/lose state.
 
-enum State { TITLE, PLAYING, OVER }
+enum State { TITLE, PLAYING, WON, OVER }
 
 const MAX_HURT := 15
 const VISITOR_COUNT := 36
 const BREAK_TIME := 3.5
 const PLANT_BONUS := 50
+const PERFECT_BONUS := 100
 const WAVE_BONUS := 200
 const FLAWLESS_BONUS := 300
 const RECOVERED_PER_WAVE := 3
+const LAST_WAVE := 10  # holding out this long wins; it also gets no harder after that
+const WIN_BONUS := 1000
 const ANY_GAMEPAD := -1
 
 var save_path := "user://best.cfg"
@@ -118,6 +121,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("start") and (paused or state != State.PLAYING):
 		if paused:
 			_set_paused(false)
+		elif state == State.WON:
+			state = State.PLAYING  # go on for as long as you like
 		else:
 			start_game()
 	elif event.is_action_pressed("pause") and state == State.PLAYING:
@@ -187,7 +192,7 @@ func _run_wave(delta: float) -> void:
 		if break_timer <= 0.0:
 			wave += 1
 			hurt_before_wave = hurt
-			to_spawn = 2 + wave * 2
+			to_spawn = 2 + level() * 2
 			spawn_timer = 0.0
 		return
 	if to_spawn > 0:
@@ -195,13 +200,20 @@ func _run_wave(delta: float) -> void:
 		if spawn_timer <= 0.0:
 			if _spawn_vehicle():
 				to_spawn -= 1
-				if wave >= 2 and to_spawn == wave + 1:  # half way through
+				if wave >= 2 and to_spawn == level() + 1:  # half way through
 					_place_mug()
-				spawn_timer = maxf(0.75, 3.2 - wave * 0.22) * randf_range(0.8, 1.2)
+				if hurt > 0 and to_spawn == ceili(level() / 2.0):
+					_place_mug(true)
+				spawn_timer = (3.2 - level() * 0.14) * randf_range(0.8, 1.2)
 			else:
 				spawn_timer = 0.1
 	elif vehicles.get_child_count() == 0:
 		_finish_wave()
+
+
+## How hard the current wave is.
+func level() -> int:
+	return mini(wave, LAST_WAVE)
 
 
 func _finish_wave() -> void:
@@ -213,11 +225,17 @@ func _finish_wave() -> void:
 	_fill_visitors()
 	break_timer = BREAK_TIME
 	sfx.play("cleared")
+	if wave == LAST_WAVE:
+		score += WIN_BONUS
+		state = State.WON
+		is_record = score > best
+		_save_best()
 
 
-## Leaves a mug somewhere in the lanes, but not right next to the bollard.
-func _place_mug() -> void:
+## Leaves a mug or a heart somewhere in the lanes, but not right next to the bollard.
+func _place_mug(is_heart := false) -> void:
 	var mug := Mug.new()
+	mug.is_heart = is_heart
 	mug.game = self
 	mug.position = bollard.position
 	while mug.position.distance_to(bollard.position) < 200.0:
@@ -240,10 +258,11 @@ func _spawn_vehicle() -> bool:
 	for index: int in order:
 		if index == last_approach:
 			continue
-		vehicle.setup(self, approaches[index][0], approaches[index][1], kind, wave)
+		vehicle.setup(self, approaches[index][0], approaches[index][1], kind, level())
 		if _route_is_clear(vehicle):
 			last_approach = index
 			vehicles.add_child(vehicle)
+			sfx.shout(vehicle.slogan)
 			sfx.play("warning_truck" if kind == Vehicle.Kind.TRUCK else "warning")
 			return true
 	vehicle.free()
@@ -268,14 +287,16 @@ func _route_is_clear(vehicle: Vehicle) -> bool:
 	return true
 
 
-func on_vehicle_stopped(points: int, planted: bool, at: Vector2) -> void:
+func on_vehicle_stopped(points: int, planted: bool, at: Vector2, perfect := false) -> void:
 	if state != State.PLAYING:
 		return
 	stopped += 1
 	if planted:
 		points += PLANT_BONUS
+	if perfect:
+		points += PERFECT_BONUS
 	score += points
-	effects.float_text(at, "+%d" % points, Color("ffd75e") if planted else Color.WHITE)
+	effects.float_text(at, ("Perfect! +%d" if perfect else "+%d") % points, Color("ffd75e") if planted else Color.WHITE)
 	shake = 9.0
 	sfx.play("crash")
 

@@ -27,6 +27,15 @@ func _draw() -> void:
 				_draw_key_hints()
 			elif game.break_timer > 0.0:
 				_draw_break()
+		Game.State.WON:
+			_dim()
+			_centered("Merry Christmas!", 240, 64, GOLD)
+			_centered("It is Christmas Eve, and the market is safe. The terrorists have been beaten.", 295, 24, Color.WHITE)
+			var best := "New record!" if game.is_record else "Best %d" % game.best
+			_centered("Score %d     %s" % [game.score, best], 370, 32, GOLD)
+			_centered("Vehicles stopped: %d     Visitors hurt: %d" % [game.stopped, game.hurt], 410, 22, Color.WHITE)
+			_centered("Press Enter to keep going for a higher score", 490, 26, Color.WHITE)
+			_draw_key_hints()
 		Game.State.OVER:
 			_dim()
 			_centered("Game over", 260, 64, Color("ff6b6b"))
@@ -55,8 +64,9 @@ func _draw_break() -> void:
 
 func _draw_status() -> void:
 	draw_rect(Rect2(0, 0, 1280, 44), Color(0.05, 0.07, 0.13, 0.85))
-	_text("Wave %d" % maxi(game.wave, 1), 20, 30, 22, Color.WHITE)
-	_text("Score %d" % game.score, 140, 30, 22, GOLD)
+	var wave := maxi(game.wave, 1)
+	_text(("Wave %d/%d" % [wave, Game.LAST_WAVE]) if wave <= Game.LAST_WAVE else "Wave %d" % wave, 20, 30, 22, Color.WHITE)
+	_text("Score %d" % game.score, 160, 30, 22, GOLD)
 	_text("Bollard", 400, 30, 22, Color.WHITE)
 	var ratio := game.bollard.integrity / Bollard.MAX_INTEGRITY
 	draw_rect(Rect2(490, 14, 200, 16), Color(1, 1, 1, 0.2))
@@ -70,12 +80,12 @@ func _draw_title() -> void:
 	_dim()
 	_centered("Protect the Christmas Market", 210, 60, GOLD)
 	_centered("Islamist terrorists are trying to ram vehicles into the crowd.", 270, 24, Color.WHITE)
-	_centered("You are the only thing in their way: one movable concrete bollard.", 302, 24, Color.WHITE)
+	_centered("You are a concrete bollard. Hold out for %d waves, until Christmas Eve." % Game.LAST_WAVE, 302, 24, Color.WHITE)
 	_centered("Move with WASD or the arrow keys", 360, 24, Color.WHITE)
-	_centered("Hold Space to plant yourself before impact and take little or no damage", 394, 24, Color.WHITE)
+	_centered("Hold Space to plant yourself. Do it right before impact and it repairs you!", 394, 24, Color.WHITE)
 	_centered("Arrows show where vehicles will come from, and light up until they arrive", 428, 24, Color.WHITE)
 	_centered("Big red arrows mean a truck: only a planted bollard stops it", 462, 24, Color("ffb3a8"))
-	_centered("Mulled wine repairs you, and a wave without anybody hurt earns a bonus", 496, 24, Color.WHITE)
+	_centered("Mulled wine repairs you, gingerbread hearts bring back hurt visitors", 496, 24, Color.WHITE)
 	_centered("Press Enter to start", 560, 32, GOLD)
 	if game.best > 0:
 		_centered("Best score: %d" % game.best, 600, 22, Color.WHITE)
