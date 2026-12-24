@@ -1,0 +1,313 @@
+class_name Game
+extends Node2D
+## Runs the waves, the scoring and the win/lose state.
+
+enum State { TITLE, PLAYING, OVER }
+
+const MAX_HURT := 15
+const VISITOR_COUNT := 36
+const BREAK_TIME := 3.5
+const PLANT_BONUS := 50
+const WAVE_BONUS := 200
+const FLAWLESS_BONUS := 300
+const RECOVERED_PER_WAVE := 3
+const ANY_GAMEPAD := -1
+
+var save_path := "user://best.cfg"
+var state := State.TITLE
+var paused := false
+var muted := false
+var score := 0
+var best := 0
+var wave := 0
+var hurt := 0
+var hurt_before_wave := 0
+var recovered := 0
+var flawless := false
+var stopped := 0
+var to_spawn := 0
+var spawn_timer := 0.0
+var break_timer := 0.0
+var shake := 0.0
+var end_reason := ""
+var is_record := false
+var last_approach := -1
+var approaches := Market.approaches()
+
+@onready var visitors: Node2D = $Visitors
+@onready var mugs: Node2D = $Mugs
+@onready var vehicles: Node2D = $Vehicles
+@onready var bollard: Bollard = $Bollard
+@onready var effects: Effects = $Effects
+@onready var sfx: Sfx = $Sfx
+
+
+func _ready() -> void:
+	_register_input()
+	_load_save()
+	AudioServer.set_bus_mute(0, muted)
+	bollard.game = self
+	$UI/Hud.game = self
+	_fill_visitors()
+
+
+func _exit_tree() -> void:
+	_save_best()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if state == State.PLAYING:
+			_set_paused(true)
+		sfx.music.stream_paused = true
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		sfx.music.stream_paused = paused
+
+
+func _load_save() -> void:
+	var config := ConfigFile.new()
+	if config.load(save_path) != OK:
+		return
+	# Values of any other type mean that the file is damaged.
+	var saved_best: Variant = config.get_value("score", "best", 0)
+	if saved_best is int:
+		best = saved_best
+	var saved_muted: Variant = config.get_value("sound", "muted", false)
+	if saved_muted is bool:
+		muted = saved_muted
+
+
+func _register_input() -> void:
+	var keys := {
+		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
+		"move_up": [KEY_W, KEY_UP], "move_down": [KEY_S, KEY_DOWN],
+		"plant": [KEY_SPACE], "start": [KEY_ENTER, KEY_KP_ENTER], "pause": [KEY_ESCAPE, KEY_P],
+		"mute": [KEY_M], "fullscreen": [KEY_F11],
+	}
+	var buttons := {
+		"move_left": [JOY_BUTTON_DPAD_LEFT], "move_right": [JOY_BUTTON_DPAD_RIGHT],
+		"move_up": [JOY_BUTTON_DPAD_UP], "move_down": [JOY_BUTTON_DPAD_DOWN],
+		"plant": [JOY_BUTTON_A], "start": [JOY_BUTTON_START], "pause": [JOY_BUTTON_BACK, JOY_BUTTON_START],
+	}
+	var axes := {
+		"move_left": [JOY_AXIS_LEFT_X, -1.0], "move_right": [JOY_AXIS_LEFT_X, 1.0],
+		"move_up": [JOY_AXIS_LEFT_Y, -1.0], "move_down": [JOY_AXIS_LEFT_Y, 1.0],
+	}
+	for action: String in keys:
+		if InputMap.has_action(action):
+			continue  # already done, the scene has been loaded before
+		InputMap.add_action(action, 0.2)
+		for key: Key in keys[action]:
+			var event := InputEventKey.new()
+			event.physical_keycode = key
+			InputMap.action_add_event(action, event)
+		for button: JoyButton in buttons.get(action, []):
+			var event := InputEventJoypadButton.new()
+			event.device = ANY_GAMEPAD
+			event.button_index = button
+			InputMap.action_add_event(action, event)
+		if action in axes:
+			var event := InputEventJoypadMotion.new()
+			event.device = ANY_GAMEPAD
+			event.axis = axes[action][0]
+			event.axis_value = axes[action][1]
+			InputMap.action_add_event(action, event)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("start") and (paused or state != State.PLAYING):
+		if paused:
+			_set_paused(false)
+		else:
+			start_game()
+	elif event.is_action_pressed("pause") and state == State.PLAYING:
+		_set_paused(not paused)
+	elif event.is_action_pressed("mute"):
+		muted = not muted
+		AudioServer.set_bus_mute(0, muted)
+		_save()
+	elif event.is_action_pressed("fullscreen"):
+		var window := get_window()
+		var is_full := window.mode == Window.MODE_FULLSCREEN
+		window.mode = Window.MODE_WINDOWED if is_full else Window.MODE_FULLSCREEN
+
+
+func _set_paused(value: bool) -> void:
+	paused = value
+	sfx.music.stream_paused = paused
+	for node: Node in [visitors, mugs, vehicles, bollard, effects, $Lights, $Snow]:
+		node.process_mode = PROCESS_MODE_DISABLED if paused else PROCESS_MODE_INHERIT
+
+
+func start_game() -> void:
+	for vehicle in vehicles.get_children():
+		vehicle.free()
+	vehicles.process_mode = PROCESS_MODE_INHERIT
+	for mug in mugs.get_children():
+		mug.free()
+	for visitor in visitors.get_children():
+		visitor.free()
+	_fill_visitors()
+	effects.clear()
+	bollard.reset()
+	score = 0
+	wave = 0
+	hurt = 0
+	stopped = 0
+	to_spawn = 0
+	break_timer = 2.0
+	state = State.PLAYING
+
+
+## Brings the crowd back to full size. Hurt visitors who are still being carried off
+## do not count.
+func _fill_visitors() -> void:
+	var missing := VISITOR_COUNT
+	for visitor: Visitor in visitors.get_children():
+		if not visitor.is_hurt:
+			missing -= 1
+	for i in missing:
+		var visitor := Visitor.new()
+		visitor.game = self
+		visitors.add_child(visitor)
+
+
+func _process(delta: float) -> void:
+	if paused:
+		return
+	shake = move_toward(shake, 0.0, 30.0 * delta)
+	position = Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
+	if state == State.PLAYING:
+		_run_wave(delta)
+
+
+func _run_wave(delta: float) -> void:
+	if break_timer > 0.0:
+		break_timer -= delta
+		if break_timer <= 0.0:
+			wave += 1
+			hurt_before_wave = hurt
+			to_spawn = 2 + wave * 2
+			spawn_timer = 0.0
+		return
+	if to_spawn > 0:
+		spawn_timer -= delta
+		if spawn_timer <= 0.0:
+			if _spawn_vehicle():
+				to_spawn -= 1
+				if wave >= 2 and to_spawn == wave + 1:  # half way through
+					_place_mug()
+				spawn_timer = maxf(0.75, 3.2 - wave * 0.22) * randf_range(0.8, 1.2)
+			else:
+				spawn_timer = 0.1
+	elif vehicles.get_child_count() == 0:
+		_finish_wave()
+
+
+func _finish_wave() -> void:
+	flawless = hurt == hurt_before_wave
+	score += WAVE_BONUS + (FLAWLESS_BONUS if flawless else 0)
+	recovered = mini(hurt, RECOVERED_PER_WAVE)
+	hurt -= recovered
+	bollard.repair(30.0)
+	_fill_visitors()
+	break_timer = BREAK_TIME
+	sfx.play("cleared")
+
+
+## Leaves a mug somewhere in the lanes, but not right next to the bollard.
+func _place_mug() -> void:
+	var mug := Mug.new()
+	mug.game = self
+	mug.position = bollard.position
+	while mug.position.distance_to(bollard.position) < 200.0:
+		mug.position = Market.node_position(Market.random_cell())
+	mugs.add_child(mug)
+
+
+## Sends in a vehicle from a random side. Returns false if every route is taken at
+## the moment.
+func _spawn_vehicle() -> bool:
+	var kinds: Array[Vehicle.Kind] = [Vehicle.Kind.CAR, Vehicle.Kind.CAR]
+	if wave >= 2:
+		kinds.append(Vehicle.Kind.VAN)
+	if wave >= 3:
+		kinds.append(Vehicle.Kind.TRUCK)
+	var kind: Vehicle.Kind = kinds.pick_random()
+	var vehicle := Vehicle.new()
+	var order := range(approaches.size())
+	order.shuffle()
+	for index: int in order:
+		if index == last_approach:
+			continue
+		vehicle.setup(self, approaches[index][0], approaches[index][1], kind, wave)
+		if _route_is_clear(vehicle):
+			last_approach = index
+			vehicles.add_child(vehicle)
+			sfx.play("warning_truck" if kind == Vehicle.Kind.TRUCK else "warning")
+			return true
+	vehicle.free()
+	return false
+
+
+## Looks ahead along the whole route, so that vehicles do not drive through each other
+## on screen.
+func _route_is_clear(vehicle: Vehicle) -> bool:
+	var gone := vehicle.warning + (Vehicle.RUN_UP + vehicle.exit_distance) / vehicle.speed
+	for other: Vehicle in vehicles.get_children():
+		var in_parallel_lane := vehicle.heading.dot(other.heading) != 0.0 \
+				and vehicle.entry.dot(vehicle.heading.orthogonal()) != other.entry.dot(vehicle.heading.orthogonal())
+		if other.wrecked or in_parallel_lane:
+			continue
+		var seconds := vehicle.warning
+		while seconds < gone:
+			seconds += 0.05
+			var contact := vehicle.bounds_at(seconds).grow(24.0).intersection(other.bounds_at(seconds))
+			if contact.intersects(Market.SCREEN):
+				return false
+	return true
+
+
+func on_vehicle_stopped(points: int, planted: bool, at: Vector2) -> void:
+	if state != State.PLAYING:
+		return
+	stopped += 1
+	if planted:
+		points += PLANT_BONUS
+	score += points
+	effects.float_text(at, "+%d" % points, Color("ffd75e") if planted else Color.WHITE)
+	shake = 9.0
+	sfx.play("crash")
+
+
+func on_visitor_hurt() -> void:
+	if state != State.PLAYING:
+		return
+	hurt += 1
+	sfx.play("hurt")
+	if hurt >= MAX_HURT:
+		game_over("Too many visitors were hurt.")
+
+
+func game_over(reason: String) -> void:
+	if state != State.PLAYING:
+		return
+	state = State.OVER
+	vehicles.process_mode = PROCESS_MODE_DISABLED  # nobody else gets hurt
+	end_reason = reason
+	is_record = score > best
+	sfx.play("over")
+	_save_best()
+
+
+func _save_best() -> void:
+	if score > best:
+		best = score
+		_save()
+
+
+func _save() -> void:
+	var config := ConfigFile.new()
+	config.set_value("score", "best", best)
+	config.set_value("sound", "muted", muted)
+	config.save(save_path)
