@@ -2,7 +2,7 @@ class_name Vehicle
 extends Node2D
 ## A ramming vehicle. Warns first, then drives straight down one lane.
 
-enum Kind { CAR, VAN, TRUCK }
+enum Kind { CAR, VAN, TRUCK, BIKE }
 
 const RUN_UP := 340.0
 const WRECK_TIME := 1.4
@@ -11,6 +11,7 @@ const STATS := {
 	Kind.CAR: [Vector2(62, 32), 340.0, 15.0, 0.0, 100],
 	Kind.VAN: [Vector2(80, 38), 300.0, 25.0, 3.0, 150],
 	Kind.TRUCK: [Vector2(124, 46), 250.0, 40.0, 6.0, 250],
+	Kind.BIKE: [Vector2(46, 16), 470.0, 10.0, 0.0, 150],
 }
 ## Same order as the shout_1 to shout_4 sounds.
 const SLOGANS: Array[String] = ["JIHAD!", "DEATH TO THE INFIDELS!", "FOR THE CALIPHATE!", "NO MERCY FOR UNBELIEVERS!"]
@@ -94,10 +95,13 @@ func _check_bollard() -> void:
 	if game.state != Game.State.PLAYING or not overlaps(bollard.position, Bollard.RADIUS):
 		return
 	var planted := bollard.planted
-	var perfect := planted and bollard.planted_time <= Bollard.PERFECT_TIME
+	var perfect := bollard.is_perfect and not smashed_through
 	if smashed_through and not planted:
 		return  # a loose bollard is only run over once
-	var damage: float = STATS[kind][3] if planted else STATS[kind][2]
+	if not perfect:
+		game.streak = 0
+	# Half planted is better than nothing.
+	var damage := lerpf(STATS[kind][2], STATS[kind][3], bollard.plant_progress)
 	if perfect:
 		damage = 0.0
 	var knockback := heading * speed * 1.5
@@ -107,7 +111,6 @@ func _check_bollard() -> void:
 		speed *= 0.6
 		game.shake = 9.0
 		game.sfx.play("crash")
-		game.effects.float_text(bollard.position, "Plant first!", Color("ff6b6b"))
 	else:
 		_wreck(planted, bollard.position, perfect)
 		if perfect:
@@ -146,9 +149,14 @@ func _draw() -> void:
 	var half := size / 2
 	var front := half.x - (10.0 if wrecked else 0.0)
 	draw_rect(Rect2(-half + Vector2(3, 5), size), Color(0, 0, 0, 0.3))
-	for x: float in [-half.x * 0.65, half.x * 0.6]:
-		draw_rect(Rect2(x - 7, -half.y - 3, 14, size.y + 6), Color("151515"))
-	draw_rect(Rect2(-half.x, -half.y, half.x + front, size.y), color)
+	if kind == Kind.BIKE:
+		draw_rect(Rect2(-half.x, -3, half.x + front, 6), Color("151515"))
+		draw_rect(Rect2(-12, -6, 24, 12), color)
+		draw_line(Vector2(11, -10), Vector2(11, 10), Color("8d8f96"), 3.0)
+	else:
+		for x: float in [-half.x * 0.65, half.x * 0.6]:
+			draw_rect(Rect2(x - 7, -half.y - 3, 14, size.y + 6), Color("151515"))
+		draw_rect(Rect2(-half.x, -half.y, half.x + front, size.y), color)
 	var glass := Color("10151c")
 	match kind:
 		Kind.CAR:
@@ -160,7 +168,8 @@ func _draw() -> void:
 			draw_rect(Rect2(-half.x, -half.y, size.x - 36, size.y), color.lightened(0.25))
 			draw_rect(Rect2(half.x - 37, -half.y, 3, size.y), Color("151515"))
 			draw_rect(Rect2(half.x - 18, -half.y + 4, 9, size.y - 8), glass)
-	draw_set_transform(Vector2(minf(half.x - 22, 12), -half.y - 4), 0.0, Vector2.ONE * 1.5)
+	var seat := Vector2(-4, 0) if kind == Kind.BIKE else Vector2(minf(half.x - 22, 12), -half.y - 4)
+	draw_set_transform(seat, 0.0, Vector2.ONE * 1.5)
 	_draw_terrorist()
 	draw_set_transform(Vector2.ZERO)
 	if wrecked:
@@ -235,6 +244,9 @@ func _draw_warning() -> void:
 	var is_truck := kind == Kind.TRUCK
 	var tint := Color("ff2e2e") if is_truck else Color("ff9f1c")
 	var half := 36.0 if is_truck else 22.0
+	if kind == Kind.BIKE:
+		tint = Color("fff04d")
+		half = 13.0
 	# The node is rotated, so +x is the driving direction.
 	var tip := (entry - position).dot(heading) - 20.0
 	for i in 3:

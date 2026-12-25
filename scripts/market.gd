@@ -77,8 +77,11 @@ static func random_neighbour(cell: Vector2i) -> Vector2i:
 	return options.pick_random()
 
 
-## Pushes a circle out of all blocks and keeps it on the plaza.
+## Keeps a circle on the plaza and pushes it out of all blocks. In this order, because the
+## other way round the edge of the plaza could push it back into a block.
 static func resolve_circle(pos: Vector2, radius: float) -> Vector2:
+	var margin := Vector2.ONE * radius
+	pos = pos.clamp(PLAZA.position + margin, PLAZA.end - margin)
 	for block in BLOCKS:
 		var nearest := pos.clamp(block.position, block.end)
 		var offset := pos - nearest
@@ -97,5 +100,4 @@ static func resolve_circle(pos: Vector2, radius: float) -> Vector2:
 					pos = exit
 		elif offset.length() < radius:
 			pos = nearest + offset.normalized() * radius
-	var margin := Vector2.ONE * radius
-	return pos.clamp(PLAZA.position + margin, PLAZA.end - margin)
+	return pos

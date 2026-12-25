@@ -4,13 +4,15 @@ extends Node2D
 
 const TEXT_TIME := 1.2
 const RISE := 45.0
+const TEXT_SIZE := 24
 
 var texts: Array[Dictionary] = []
 var font := ThemeDB.fallback_font
 
 
-func float_text(at: Vector2, text: String, color: Color) -> void:
-	texts.append({"at": at, "text": text, "color": color, "age": 0.0})
+## The text is centred on the given position, or starts there.
+func float_text(at: Vector2, text: String, color: Color, centered := true) -> void:
+	texts.append({"at": at, "text": text, "color": color, "centered": centered, "age": 0.0})
 
 
 ## Throws a handful of splinters around, mostly in the given direction.
@@ -55,6 +57,7 @@ func _draw() -> void:
 	for text in texts:
 		var progress: float = text.age / TEXT_TIME
 		var alpha := clampf((1.0 - progress) * 2.5, 0.0, 1.0)
-		var at: Vector2 = text.at - Vector2(100, 60 + RISE * progress)  # above the hat
-		draw_string_outline(font, at, text.text, HORIZONTAL_ALIGNMENT_CENTER, 200, 24, 8, Color(0.05, 0.05, 0.1, alpha))
-		draw_string(font, at, text.text, HORIZONTAL_ALIGNMENT_CENTER, 200, 24, Color(text.color, alpha))
+		var width := font.get_string_size(text.text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
+		var at: Vector2 = text.at - Vector2(width / 2 if text.centered else 0.0, 60 + RISE * progress)  # above the hat
+		draw_string_outline(font, at, text.text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, 8, Color(0.05, 0.05, 0.1, alpha))
+		draw_string(font, at, text.text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, Color(text.color, alpha))

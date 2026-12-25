@@ -40,12 +40,19 @@ func play(sound: String) -> void:
 	players[sound].play()
 
 
+func set_paused(paused: bool) -> void:
+	for player: AudioStreamPlayer in get_children():
+		player.stream_paused = paused
+
+
 ## Shouts one of the attackers' slogans, unless another one can still be heard.
 func shout(index: int) -> void:
 	for i in Vehicle.SLOGANS.size():
 		if players["shout_%d" % (i + 1)].playing:
 			return
-	play("shout_%d" % (index + 1))
+	var sound := "shout_%d" % (index + 1)
+	players[sound].pitch_scale = randf_range(0.88, 1.08)  # not always the same man
+	play(sound)
 
 
 func _add_player(stream: AudioStream, volume: float) -> AudioStreamPlayer:

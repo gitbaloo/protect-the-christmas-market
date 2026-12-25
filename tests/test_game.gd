@@ -8,6 +8,7 @@ const SAVE := "user://test_best.cfg"
 const CAR := Vehicle.Kind.CAR
 const VAN := Vehicle.Kind.VAN
 const TRUCK := Vehicle.Kind.TRUCK
+const BIKE := Vehicle.Kind.BIKE
 
 var game: Game
 var passed := 0
@@ -25,10 +26,14 @@ func _run() -> void:
 		_test_keyboard, _test_gamepad_on_any_port, _test_movement, _test_planting,
 		_test_vehicle_against_bollard, _test_feedback, _test_truck_can_be_caught_again,
 		_test_every_entrance_can_be_held, _test_visitors_get_hurt_without_help,
-		_test_visitors_never_get_stuck, _test_visitors_walk_around_the_bollard, _test_arrows_count_down, _test_traffic_never_overlaps, _test_driving_into_a_wreck,
-		_test_waves, _test_wave_with_hurt_visitors, _test_mulled_wine,
-		_test_gingerbread_heart, _test_perfect_block, _test_attackers_shout, _test_winning,
-	 _test_losing_and_best_score,
+		_test_nobody_ends_up_in_a_wall, _test_visitors_never_get_stuck, _test_visitors_walk_around_the_bollard,
+		_test_arrows_count_down, _test_traffic_never_overlaps, _test_driving_into_a_wreck,
+		_test_waves, _test_new_kinds_are_announced, _test_wave_with_hurt_visitors,
+		_test_healing_does_not_change_the_bonus, _test_mulled_wine, _test_gingerbread_heart,
+		_test_planting_too_late, _test_letting_go_too_early, _test_perfect_block,
+		_test_planting_too_early_is_not_perfect, _test_tapping_blindly_is_not_perfect,
+		_test_perfect_streak, _test_what_ends_a_streak, _test_perfect_blocks_help_visitors,
+		_test_late_truck_is_not_perfect, _test_attackers_shout, _test_winning, _test_losing_and_best_score,
 		_test_damaged_save_file, _test_pause, _test_sound, _test_restart,
 	]
 	for test in tests:
@@ -114,6 +119,15 @@ func _send(kind: Vehicle.Kind, approach: int) -> Vehicle:
 	vehicle.warning = 0.05
 	game.vehicles.add_child(vehicle)
 	return vehicle
+
+
+func _seconds_to_impact(vehicle: Vehicle) -> float:
+	var gap := (game.bollard.position - vehicle.position).dot(vehicle.heading) - vehicle.size.x / 2 - Bollard.RADIUS
+	return gap / vehicle.speed
+
+
+func _shown_texts() -> Array:
+	return game.effects.texts.map(func(text: Dictionary) -> String: return text.text)
 
 
 func _entrance(approach: int) -> Vector2:
@@ -254,6 +268,7 @@ func _test_vehicle_against_bollard() -> void:
 		[CAR, true, true, 100.0, 150], [CAR, false, true, 85.0, 100],
 		[VAN, true, true, 97.0, 200], [VAN, false, true, 75.0, 150],
 		[TRUCK, true, true, 94.0, 300], [TRUCK, false, false, 60.0, 0],
+		[BIKE, true, true, 100.0, 200], [BIKE, false, true, 90.0, 150],
 	]
 	for case: Array in cases:
 		await _load_quiet_game()
@@ -272,8 +287,8 @@ func _test_vehicle_against_bollard() -> void:
 func _test_feedback() -> void:
 	# kind, planted, texts that have to appear
 	var cases := [
-		[CAR, true, ["+150"]], [CAR, false, ["+100", "-15"]],
-		[TRUCK, true, ["+300", "-6"]], [TRUCK, false, ["Plant first!", "-40"]],
+		[CAR, true, ["+150"]], [CAR, false, ["+100", "Not planted! -15"]],
+		[TRUCK, true, ["+300", "-6"]], [TRUCK, false, ["Not planted! -40"]],
 	]
 	for case: Array in cases:
 		await _load_quiet_game()
@@ -282,8 +297,8 @@ func _test_feedback() -> void:
 		await _frames(12)
 		var vehicle := _send(case[0], 2)
 		await _until(func() -> bool: return vehicle.wrecked or vehicle.smashed_through)
-		var shown := game.effects.texts.map(func(text: Dictionary) -> String: return text.text)
-		_check(shown == case[2], "%s, planted %s, shows %s" % [Vehicle.Kind.keys()[case[0]], case[1], case[2]], shown)
+		_check(_shown_texts() == case[2], "%s, planted %s, shows %s" % [Vehicle.Kind.keys()[case[0]], case[1], case[2]],
+			_shown_texts())
 		_check(game.effects.get_child_count() == 1 and _heard("crash"), "debris flies and a crash is heard")
 		_key(KEY_SPACE, false)
 		await _frames(120)
@@ -297,6 +312,7 @@ func _test_truck_can_be_caught_again() -> void:
 	await _until(func() -> bool: return truck.smashed_through)
 	await _frames(40)
 	_check(is_equal_approx(game.bollard.integrity, 60.0), "a loose bollard is only run over once", game.bollard.integrity)
+	_check(is_equal_approx(truck.speed, 150.0), "but slows the truck down", truck.speed)
 	_put_bollard(Vector2(820, 500))
 	_key(KEY_SPACE, true)
 	_check(await _until(func() -> bool: return truck.wrecked, 5.0), "planting further down the lane still stops it")
@@ -328,6 +344,15 @@ func _test_visitors_get_hurt_without_help() -> void:
 	await _until(func() -> bool: return game.state == Game.State.OVER)
 	_check(game.hurt == Game.MAX_HURT and _heard("hurt"), "a vehicle in an open lane hurts visitors", game.hurt)
 	_check(_heard("over"), "and the end of the game is heard")
+
+
+func _test_nobody_ends_up_in_a_wall() -> void:
+	var inside := 0
+	for radius: float in [Visitor.RADIUS, Bollard.RADIUS]:
+		for i in 20000:
+			var shoved := Market.node_position(Market.random_cell()) + Vector2(randf_range(-110, 110), randf_range(-110, 110))
+			inside += int(not _is_walkable(Market.resolve_circle(shoved, radius), radius))
+	_check(inside == 0, "not even after a hard shove", inside)
 
 
 func _test_visitors_never_get_stuck() -> void:
@@ -417,10 +442,13 @@ func _test_driving_into_a_wreck() -> void:
 	await _until(func() -> bool: return front.position.y > 200)
 	front._wreck(false, front.position)
 	front.wreck_timer = 10.0
+	game.streak = 3
 	var back := _send(CAR, 2)
 	_check(await _until(func() -> bool: return back.wrecked, 5.0), "a car crashes into a wreck in its way")
 	_check(back.position.y < front.position.y - 80, "and ends up behind it", back.position)
 	_check(game.stopped == 2, "both count as stopped", game.stopped)
+	_check(game.streak == 3 and game.score == 350 and _shown_texts()[-1] == "+100", "which has nothing to do with a streak",
+		[game.streak, game.score, _shown_texts()])
 
 
 # --- Course of the game ------------------------------------------------------
@@ -441,6 +469,7 @@ func _test_waves() -> void:
 				seen[vehicle.get_instance_id()] = true
 				kinds[vehicle.kind] = true
 			game.hurt = 0
+			game.hurt_in_wave = 0
 			await physics_frame
 		_check(seen.size() == 2 + wave * 2, "wave %d sends %d vehicles" % [wave, 2 + wave * 2], seen.size())
 		_check((wave >= 2 or not VAN in kinds) and (wave >= 3 or not TRUCK in kinds), "no heavy vehicles too early", kinds)
@@ -451,16 +480,53 @@ func _test_waves() -> void:
 		_check(healthy.size() == Game.VISITOR_COUNT, "clearing a wave fills up the crowd", healthy.size())
 
 
+func _test_new_kinds_are_announced() -> void:
+	await _load_quiet_game()
+	var hud := game.get_node("UI/Hud")
+	for wave in range(1, 13):
+		game.wave = wave - 1
+		_check((hud.news() != "") == (wave in [1, 2, 3, 5, 10]), "news before wave %d, if there are any" % wave, hud.news())
+		game.wave = wave
+		game.to_spawn = game.wave_size()
+		var leader := game._pick_kind()
+		if wave in Game.FIRST_WAVES.values():
+			_check(Game.FIRST_WAVES[leader] == wave, "the new kind leads wave %d" % wave, leader)
+		game.to_spawn -= 1
+		var kinds := {}
+		for i in 200:
+			kinds[game._pick_kind()] = true
+		var expected := [CAR, VAN, TRUCK, BIKE].filter(func(kind: Vehicle.Kind) -> bool: return Game.FIRST_WAVES[kind] <= wave)
+		_check(kinds.size() == expected.size() and kinds.has_all(expected), "the rest of wave %d is mixed" % wave, kinds)
+
+
 func _test_wave_with_hurt_visitors() -> void:
-	for case: Array in [[2, 2, 0], [8, 3, 5]]:  # hurt before the end, recovered, still hurt
+	for case: Array in [[1, 1, 0], [8, 2, 6]]:  # hurt before the end, recovered, still hurt
 		await _load_quiet_game()
-		game.hurt = case[0]
+		for i: int in case[0]:
+			game.on_visitor_hurt()
 		game.to_spawn = 0
 		await _frames(3)
 		_check(not game.flawless and game.score == 200 and _heard("cleared"),
 			"only the wave bonus with %d hurt" % case[0], game.score)
 		_check(game.recovered == case[1] and game.hurt == case[2], "%d of them recover" % case[1],
 			[game.recovered, game.hurt])
+
+
+func _test_healing_does_not_change_the_bonus() -> void:
+	for case: Array in [[3, 0, true], [0, 2, false]]:  # hurt before the wave, hurt in it, bonus
+		await _load_quiet_game()
+		game.hurt = case[0]
+		for i: int in case[1]:
+			game.on_visitor_hurt()
+		game._place_mug(true)
+		_put_bollard((game.mugs.get_child(0) as Mug).position)
+		await _frames(3)
+		game.to_spawn = 0
+		await _frames(3)
+		_check(game.break_timer > 0.0 and game.flawless == case[2],
+			"%d hurt in the wave and some healed: bonus %s" % [case[1], case[2]], game.flawless)
+		await _until(func() -> bool: return game.wave == 2)
+		_check(game.wave == 2 and game.hurt_in_wave == 0, "and the next wave starts from zero", game.hurt_in_wave)
 
 
 func _test_mulled_wine() -> void:
@@ -470,10 +536,12 @@ func _test_mulled_wine() -> void:
 	var is_far := mug.position.distance_to(game.bollard.position) >= 200
 	_check(is_far and _is_walkable(mug.position, Bollard.RADIUS), "is within reach, but not too close", mug.position)
 	game.bollard.integrity = 50.0
+	game.hurt = 5
 	_put_bollard(mug.position)
 	await _frames(3)
 	_check(is_equal_approx(game.bollard.integrity, 75.0) and game.score == 0, "repairs the bollard",
 		game.bollard.integrity)
+	_check(game.hurt == 5, "but does not heal anybody", game.hurt)
 	_check(game.mugs.get_child_count() == 0 and _heard("drink"), "and is empty afterwards")
 	game.bollard.integrity = 100.0
 	_put_bollard(Bollard.START)
@@ -494,40 +562,90 @@ func _test_mulled_wine() -> void:
 		await physics_frame
 		game.hurt = 0
 		for each: Mug in game.mugs.get_children():
-			seen[game.wave][each.get_instance_id()] = true
+			if not each.is_heart:
+				seen[game.wave][each.get_instance_id()] = true
 	_check(seen[1].size() == 0 and seen[2].size() == 1 and seen[3].size() == 1,
 		"appears once per wave from wave 2 on", seen)
 
 
 func _test_gingerbread_heart() -> void:
-	for case: Array in [[5, 2, 0], [2, 0, 0], [0, 0, 100]]:  # hurt before, hurt after, points
+	await _load_quiet_game()
+	var stacked := 0
+	for i in 200:
+		game._place_mug()
+		game._place_mug(true)
+		var places := game.mugs.get_children().map(func(mug: Mug) -> Vector2: return mug.position)
+		stacked += int(places[0] == places[1])
+		for mug in game.mugs.get_children():
+			mug.free()
+	_check(stacked == 0, "never lies on top of a mug", stacked)
+	for case: Array in [[5, 3, 0], [1, 0, 0], [0, 0, 100]]:  # hurt before, hurt after, points
 		await _load_quiet_game()
 		game.hurt = case[0]
+		game.bollard.integrity = 50.0
 		game._place_mug(true)
 		_put_bollard((game.mugs.get_child(0) as Mug).position)
 		await _frames(3)
 		_check(game.hurt == case[1] and game.score == case[2], "a heart with %d hurt" % case[0], [game.hurt, game.score])
-	await _load_title()
-	game.start_game()
-	game.bollard.process_mode = Node.PROCESS_MODE_DISABLED
-	game.bollard.position = Vector2(-5000, 0)
-	var hearts := {}
-	while game.wave < 2:
-		await physics_frame
-		game.hurt = 5
-		for mug: Mug in game.mugs.get_children():
-			if mug.is_heart:
-				hearts[mug.get_instance_id()] = true
-	_check(hearts.size() == 1, "one heart per wave appears if somebody is hurt", hearts.size())
+		_check(is_equal_approx(game.bollard.integrity, 50.0), "does not repair the bollard", game.bollard.integrity)
+	for hurt: int in [0, 5]:
+		await _load_title()
+		game.start_game()
+		for visitor in game.visitors.get_children():
+			visitor.free()  # so that nobody else gets hurt
+		game.bollard.process_mode = Node.PROCESS_MODE_DISABLED
+		game.bollard.position = Vector2(-5000, 0)
+		game.hurt = hurt
+		var hearts := {}
+		while game.wave < 2:
+			await physics_frame
+			for mug: Mug in game.mugs.get_children():
+				if mug.is_heart:
+					hearts[mug.get_instance_id()] = true
+		_check(hearts.size() == mini(hurt, 1), "hearts that appear in a wave with %d hurt" % hurt, hearts.size())
+
+
+func _test_planting_too_late() -> void:
+	for kind: Vehicle.Kind in [CAR, VAN, TRUCK]:
+		await _load_quiet_game()
+		_put_bollard(_entrance(2))
+		_key(KEY_SPACE, true)
+		await _until(func() -> bool: return game.bollard.plant_progress > 0.4)
+		game.bollard.set_physics_process(false)  # stays half planted
+		var vehicle := _send(kind, 2)
+		await _until(func() -> bool: return vehicle.wrecked or vehicle.smashed_through)
+		var stats: Array = Vehicle.STATS[kind]
+		var lost := 100.0 - game.bollard.integrity
+		_check(lost > stats[3] and lost < stats[2] * 0.75, "a late block softens the hit, %s" % Vehicle.Kind.keys()[kind], lost)
+		_check(vehicle.wrecked == (kind != TRUCK), "but does not stop a truck")
+		_check(_shown_texts()[-1] == "Too late! -%d" % roundi(lost), "and says so", _shown_texts())
+		_key(KEY_SPACE, false)
+
+
+func _test_letting_go_too_early() -> void:
+	for kind: Vehicle.Kind in [CAR, TRUCK]:
+		await _load_quiet_game()
+		_put_bollard(_entrance(2))
+		await _frames(60)
+		_key(KEY_SPACE, true)
+		await _until(func() -> bool: return game.bollard.planted)
+		_key(KEY_SPACE, false)
+		await _until(func() -> bool: return game.bollard.plant_progress < 0.6)
+		game.bollard.set_physics_process(false)  # stays half planted
+		game.streak = 3
+		var vehicle := _send(kind, 2)
+		await _until(func() -> bool: return vehicle.wrecked or vehicle.smashed_through)
+		_check(game.streak == 0 and (_shown_texts()[-1] as String).begins_with("Not planted!"),
+			"letting go too early is neither perfect nor late, %s" % Vehicle.Kind.keys()[kind], [game.streak, _shown_texts()])
 
 
 func _test_perfect_block() -> void:
-	for kind: Vehicle.Kind in [CAR, VAN, TRUCK]:
+	for kind: Vehicle.Kind in [CAR, VAN, TRUCK, BIKE]:
 		await _load_quiet_game()
 		_put_bollard(_entrance(2))
 		game.bollard.integrity = 50.0
 		var vehicle := _send(kind, 2)
-		await _until(func() -> bool: return vehicle.position.y + vehicle.size.x / 2 > game.bollard.position.y - 20 - vehicle.speed * 0.3)
+		await _until(func() -> bool: return _seconds_to_impact(vehicle) < 0.3)
 		_key(KEY_SPACE, true)
 		await _until(func() -> bool: return vehicle.wrecked)
 		var points: int = Vehicle.STATS[kind][4] + 150
@@ -536,13 +654,101 @@ func _test_perfect_block() -> void:
 		_key(KEY_SPACE, false)
 
 
+func _test_planting_too_early_is_not_perfect() -> void:
+	await _load_quiet_game()
+	_put_bollard(_entrance(2))
+	await _frames(60)
+	var car := _send(CAR, 2)
+	await _until(func() -> bool: return _seconds_to_impact(car) < 0.65)
+	_key(KEY_SPACE, true)
+	await _until(func() -> bool: return car.wrecked)
+	_check(game.streak == 0 and game.score == 150, "planting a little too early is an ordinary block", game.score)
+	_key(KEY_SPACE, false)
+
+
+func _test_tapping_blindly_is_not_perfect() -> void:
+	for hold: int in [12, 24, 30]:
+		await _load_quiet_game()
+		_put_bollard(_entrance(2))
+		var vehicle := _send(CAR, 2)
+		var frame := 0
+		var was_perfect := false
+		while not vehicle.wrecked:
+			_key(KEY_SPACE, frame % (hold + 3) < hold)
+			await _frames(1)
+			frame += 1
+			was_perfect = was_perfect or (frame > 40 and game.bollard.is_perfect)
+		_key(KEY_SPACE, false)
+		_check(not was_perfect, "tapping Space over and over, held for %d frames" % hold)
+
+
+func _test_perfect_streak() -> void:
+	await _load_quiet_game()
+	var before := 0
+	for streak: int in [1, 2, 3, 4, 5, 5]:
+		var bonus := 100 * streak
+		game.on_vehicle_stopped(100, true, Vector2.ZERO, true)
+		_check(game.score - before == 150 + bonus, "perfect in a row is worth +%d" % bonus, game.score - before)
+		var praise := "Perfect! +%d" % (150 + bonus) if streak == 1 else "Perfect x%d! +%d" % [streak, 150 + bonus]
+		_check(game.effects.texts[-1].text == praise, "which is shown as \"%s\"" % praise, game.effects.texts[-1].text)
+		before = game.score
+
+
+func _test_what_ends_a_streak() -> void:
+	for kind: Vehicle.Kind in [CAR, TRUCK]:
+		for planted: bool in [false, true]:
+			await _load_quiet_game()
+			_put_bollard(_entrance(2))
+			_key(KEY_SPACE, planted)
+			await _frames(60)  # planted for too long to be perfect
+			game.streak = 3
+			var vehicle := _send(kind, 2)
+			await _until(func() -> bool: return vehicle.wrecked or vehicle.smashed_through)
+			_check(game.streak == 0, "%s against a bollard that is planted early: %s" % [Vehicle.Kind.keys()[kind], planted],
+				game.streak)
+			_key(KEY_SPACE, false)
+
+
+func _test_perfect_blocks_help_visitors() -> void:
+	await _load_quiet_game()
+	game.hurt = 2
+	for expected: int in [2, 2, 1, 1, 1, 0, 0, 0, 0]:
+		var before := game.hurt
+		game.effects.clear()
+		game.on_vehicle_stopped(100, true, Vector2.ZERO, true)
+		game.on_vehicle_stopped(100, true, Vector2.ZERO)
+		_check(game.hurt == expected, "every third perfect block brings one visitor back", [game.hurt, expected])
+		var is_told := game.effects.texts.any(func(text: Dictionary) -> bool: return text.text == "A visitor is back!")
+		_check(is_told == (game.hurt < before), "and says so", [is_told, before, game.hurt])
+
+
+func _test_late_truck_is_not_perfect() -> void:
+	await _load_quiet_game()
+	_put_bollard(_entrance(2))
+	await _frames(60)
+	var truck := _send(TRUCK, 2)
+	await _until(func() -> bool: return truck.smashed_through)
+	_key(KEY_SPACE, true)
+	_check(await _until(func() -> bool: return truck.wrecked, 1.0), "planting right after being hit stops the truck")
+	_check(game.streak == 0 and game.score == 300, "but is not perfect", game.score)
+	_key(KEY_SPACE, false)
+
+
 func _test_attackers_shout() -> void:
 	_check(Sfx.SOUNDS.keys().filter(func(sound: String) -> bool: return "shout" in sound).size() == Vehicle.SLOGANS.size(),
 		"every slogan has a voice")
 	await _load_quiet_game()
-	game._spawn_vehicle()
-	var slogan: int = (game.vehicles.get_child(0) as Vehicle).slogan
-	_check(_heard("shout_%d" % (slogan + 1)), "an attacker is heard shouting what the bubble says")
+	var heard := {}
+	for i in 40:
+		for player: AudioStreamPlayer in game.sfx.players.values():
+			player.stop()
+		for vehicle in game.vehicles.get_children():
+			vehicle.free()
+		game.sfx.last_tick.clear()
+		game._spawn_vehicle()
+		var slogan: int = (game.vehicles.get_child(0) as Vehicle).slogan
+		heard[slogan] = heard.get(slogan, true) and _heard("shout_%d" % (slogan + 1))
+	_check(heard.size() == 4 and not false in heard.values(), "an attacker is heard shouting what the bubble says", heard)
 	game.sfx.last_tick.clear()
 	game._spawn_vehicle()
 	_check(not game.sfx.last_tick.keys().any(func(sound: String) -> bool: return "shout" in sound), "but only one at a time")
@@ -561,6 +767,13 @@ func _test_winning() -> void:
 	_check(await _until(func() -> bool: return game.wave == Game.LAST_WAVE + 1 and game.vehicles.get_child_count() > 0),
 		"with another wave")
 	_check(game.level() == Game.LAST_WAVE, "that is no harder", game.level())
+	game.score = game.best
+	game.game_over("")
+	_check(game.is_record, "a record from winning is still one after losing")
+	await _tap(KEY_ENTER)
+	game.score = game.best
+	game.game_over("")
+	_check(not game.is_record, "but not in the next game")
 
 
 func _test_losing_and_best_score() -> void:
@@ -570,6 +783,7 @@ func _test_losing_and_best_score() -> void:
 	_put_bollard(_entrance(2))
 	_send(CAR, 2)
 	_check(await _until(func() -> bool: return game.state == Game.State.OVER), "running out of integrity ends the game")
+	_check("Space" in game.end_tip, "with a tip that fits", game.end_tip)
 	_check(game.score == 600 and game.best == 600, "points of the last vehicle count", [game.score, game.best])
 	await _frames(10)
 	_check(game.score == game.best, "nothing is added after the end")
@@ -583,6 +797,7 @@ func _test_losing_and_best_score() -> void:
 	game.hurt = Game.MAX_HURT - 1
 	game.on_visitor_hurt()
 	_check(game.state == Game.State.OVER, "too many hurt visitors end the game")
+	_check("arrows" in game.end_tip, "with another tip", game.end_tip)
 	_check(game.best == 600 and not game.is_record, "a lower score does not replace the best one", game.best)
 	await _load_quiet_game(true)
 	game.score = 700
@@ -660,9 +875,11 @@ func _test_sound() -> void:
 	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	_check(not music.stream_paused, "and goes on afterwards")
 	await _load_quiet_game()
+	game.sfx.play("shout_1")
 	await _tap(KEY_ESCAPE)
 	game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	_check(game.sfx.music.stream_paused, "music pauses together with the game")
+	_check(game.sfx.players["shout_1"].stream_paused, "and so does the shouting")
 	await _tap(KEY_ESCAPE)
 	_check(not game.sfx.music.stream_paused, "and continues with it")
 	game.best = 900
@@ -690,13 +907,17 @@ func _test_restart() -> void:
 	game.score = 100
 	game.stopped = 3
 	game.hurt = 4
+	game.streak = 3
+	game.perfects = 2
+	game.bollard.plant_progress = 1.0
 	game.bollard.take_hit(1000.0, Vector2.ZERO)
 	_check(game.state == Game.State.OVER, "the bollard can crumble")
 	await _tap(KEY_ENTER)
 	_check(game.state == Game.State.PLAYING, "Enter restarts")
-	_check([game.score, game.stopped, game.hurt, game.wave] == [0, 0, 0, 0], "with a clean slate")
+	_check([game.score, game.stopped, game.hurt, game.wave, game.streak, game.perfects] == [0, 0, 0, 0, 0, 0], "with a clean slate")
 	_check(game.vehicles.get_child_count() == 0 and game.mugs.get_child_count() == 0, "and an empty market")
-	_check(game.bollard.integrity == Bollard.MAX_INTEGRITY and game.bollard.position == Bollard.START, "and a new bollard")
+	_check(game.bollard.integrity == Bollard.MAX_INTEGRITY and game.bollard.position == Bollard.START
+		and game.bollard.plant_progress == 0.0, "and a new bollard")
 	_check(game.visitors.get_child_count() == Game.VISITOR_COUNT, "and a full crowd")
 	var car := _send(CAR, 4)
 	await _frames(60)

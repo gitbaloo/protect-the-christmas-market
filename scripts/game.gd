@@ -8,13 +8,17 @@ const MAX_HURT := 15
 const VISITOR_COUNT := 36
 const BREAK_TIME := 3.5
 const PLANT_BONUS := 50
-const PERFECT_BONUS := 100
+const PERFECT_BONUS := 100  # times the number of perfect blocks in a row
+const LONGEST_STREAK := 5
+const PERFECTS_PER_VISITOR := 3  # so many perfect blocks bring back one hurt visitor
 const WAVE_BONUS := 200
 const FLAWLESS_BONUS := 300
-const RECOVERED_PER_WAVE := 3
+const RECOVERED_PER_WAVE := 2
 const LAST_WAVE := 10  # holding out this long wins; it also gets no harder after that
 const WIN_BONUS := 1000
 const ANY_GAMEPAD := -1
+## The wave in which each kind of vehicle turns up for the first time.
+const FIRST_WAVES := {Vehicle.Kind.CAR: 1, Vehicle.Kind.VAN: 2, Vehicle.Kind.TRUCK: 3, Vehicle.Kind.BIKE: 5}
 
 var save_path := "user://best.cfg"
 var state := State.TITLE
@@ -24,15 +28,18 @@ var score := 0
 var best := 0
 var wave := 0
 var hurt := 0
-var hurt_before_wave := 0
+var hurt_in_wave := 0  # counts everybody, also those who have recovered since
 var recovered := 0
 var flawless := false
 var stopped := 0
+var streak := 0
+var perfects := 0
 var to_spawn := 0
 var spawn_timer := 0.0
 var break_timer := 0.0
 var shake := 0.0
 var end_reason := ""
+var end_tip := ""
 var is_record := false
 var last_approach := -1
 var approaches := Market.approaches()
@@ -62,9 +69,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		if state == State.PLAYING:
 			_set_paused(true)
-		sfx.music.stream_paused = true
+		sfx.set_paused(true)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
-		sfx.music.stream_paused = paused
+		sfx.set_paused(paused)
 
 
 func _load_save() -> void:
@@ -139,7 +146,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _set_paused(value: bool) -> void:
 	paused = value
-	sfx.music.stream_paused = paused
+	sfx.set_paused(paused)
 	for node: Node in [visitors, mugs, vehicles, bollard, effects, $Lights, $Snow]:
 		node.process_mode = PROCESS_MODE_DISABLED if paused else PROCESS_MODE_INHERIT
 
@@ -159,8 +166,11 @@ func start_game() -> void:
 	wave = 0
 	hurt = 0
 	stopped = 0
+	streak = 0
+	perfects = 0
+	is_record = false
 	to_spawn = 0
-	break_timer = 2.0
+	break_timer = 3.0
 	state = State.PLAYING
 
 
@@ -191,8 +201,8 @@ func _run_wave(delta: float) -> void:
 		break_timer -= delta
 		if break_timer <= 0.0:
 			wave += 1
-			hurt_before_wave = hurt
-			to_spawn = 2 + level() * 2
+			hurt_in_wave = 0
+			to_spawn = wave_size()
 			spawn_timer = 0.0
 		return
 	if to_spawn > 0:
@@ -204,7 +214,7 @@ func _run_wave(delta: float) -> void:
 					_place_mug()
 				if hurt > 0 and to_spawn == ceili(level() / 2.0):
 					_place_mug(true)
-				spawn_timer = (3.2 - level() * 0.14) * randf_range(0.8, 1.2)
+				spawn_timer = (3.2 - level() * 0.15) * randf_range(0.8, 1.2)
 			else:
 				spawn_timer = 0.1
 	elif vehicles.get_child_count() == 0:
@@ -216,8 +226,12 @@ func level() -> int:
 	return mini(wave, LAST_WAVE)
 
 
+func wave_size() -> int:
+	return 2 + level() * 2
+
+
 func _finish_wave() -> void:
-	flawless = hurt == hurt_before_wave
+	flawless = hurt_in_wave == 0
 	score += WAVE_BONUS + (FLAWLESS_BONUS if flawless else 0)
 	recovered = mini(hurt, RECOVERED_PER_WAVE)
 	hurt -= recovered
@@ -238,7 +252,8 @@ func _place_mug(is_heart := false) -> void:
 	mug.is_heart = is_heart
 	mug.game = self
 	mug.position = bollard.position
-	while mug.position.distance_to(bollard.position) < 200.0:
+	var taken := mugs.get_children().map(func(other: Mug) -> Vector2: return other.position)
+	while mug.position.distance_to(bollard.position) < 200.0 or mug.position in taken:
 		mug.position = Market.node_position(Market.random_cell())
 	mugs.add_child(mug)
 
@@ -246,12 +261,7 @@ func _place_mug(is_heart := false) -> void:
 ## Sends in a vehicle from a random side. Returns false if every route is taken at
 ## the moment.
 func _spawn_vehicle() -> bool:
-	var kinds: Array[Vehicle.Kind] = [Vehicle.Kind.CAR, Vehicle.Kind.CAR]
-	if wave >= 2:
-		kinds.append(Vehicle.Kind.VAN)
-	if wave >= 3:
-		kinds.append(Vehicle.Kind.TRUCK)
-	var kind: Vehicle.Kind = kinds.pick_random()
+	var kind := _pick_kind()
 	var vehicle := Vehicle.new()
 	var order := range(approaches.size())
 	order.shuffle()
@@ -267,6 +277,16 @@ func _spawn_vehicle() -> bool:
 			return true
 	vehicle.free()
 	return false
+
+
+func _pick_kind() -> Vehicle.Kind:
+	var kinds: Array[Vehicle.Kind] = [Vehicle.Kind.CAR]  # twice as common as the others
+	for kind: Vehicle.Kind in FIRST_WAVES:
+		if wave == FIRST_WAVES[kind] and to_spawn == wave_size():
+			return kind  # a new kind leads the way, so that there is time to look at it
+		if wave >= FIRST_WAVES[kind]:
+			kinds.append(kind)
+	return kinds.pick_random()
 
 
 ## Looks ahead along the whole route, so that vehicles do not drive through each other
@@ -293,30 +313,44 @@ func on_vehicle_stopped(points: int, planted: bool, at: Vector2, perfect := fals
 	stopped += 1
 	if planted:
 		points += PLANT_BONUS
+	var praise := ""
 	if perfect:
-		points += PERFECT_BONUS
+		streak = mini(streak + 1, LONGEST_STREAK)
+		points += PERFECT_BONUS * streak
+		praise = "Perfect! " if streak == 1 else "Perfect x%d! " % streak
+		_count_perfect(at)
 	score += points
-	effects.float_text(at, ("Perfect! +%d" if perfect else "+%d") % points, Color("ffd75e") if planted else Color.WHITE)
+	effects.float_text(at, "%s+%d" % [praise, points], Color("ffd75e") if planted else Color.WHITE)
 	shake = 9.0
 	sfx.play("crash")
+
+
+func _count_perfect(at: Vector2) -> void:
+	perfects += 1
+	if perfects % PERFECTS_PER_VISITOR == 0 and hurt > 0:
+		hurt -= 1
+		effects.float_text(at + Vector2(0, 100), "A visitor is back!", Color("7be495"))
 
 
 func on_visitor_hurt() -> void:
 	if state != State.PLAYING:
 		return
 	hurt += 1
+	hurt_in_wave += 1
 	sfx.play("hurt")
 	if hurt >= MAX_HURT:
-		game_over("Too many visitors were hurt.")
+		game_over("Too many visitors were hurt.",
+			"Be at the arrows before the last one lights up, and look out for gingerbread hearts.")
 
 
-func game_over(reason: String) -> void:
+func game_over(reason: String, tip := "") -> void:
 	if state != State.PLAYING:
 		return
 	state = State.OVER
 	vehicles.process_mode = PROCESS_MODE_DISABLED  # nobody else gets hurt
 	end_reason = reason
-	is_record = score > best
+	end_tip = tip
+	is_record = score > best or (is_record and score == best)
 	sfx.play("over")
 	_save_best()
 

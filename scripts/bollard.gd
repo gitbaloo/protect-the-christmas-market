@@ -12,6 +12,8 @@ const PLANT_TIME := 0.15
 ## Being planted for no longer than this when a vehicle hits is a perfect block.
 const PERFECT_TIME := 0.35
 const PERFECT_REPAIR := 10.0
+## It also takes this long without being planted before, so that tapping blindly is no use.
+const PERFECT_REST := 0.6
 const MAX_INTEGRITY := 100.0
 const START := Vector2(640, 500)
 
@@ -20,11 +22,17 @@ var velocity := Vector2.ZERO
 var integrity := MAX_INTEGRITY
 var plant_progress := 0.0
 var planted_time := 0.0
+var loose_time := 0.0
+var is_rested := false
 var flash := 0.0
 var slide_left := 0.0
 
 var planted: bool:
 	get: return plant_progress >= 1.0
+
+## A vehicle that hits right now would be blocked perfectly.
+var is_perfect: bool:
+	get: return planted and is_rested and planted_time <= PERFECT_TIME
 
 
 func _ready() -> void:
@@ -37,6 +45,7 @@ func reset() -> void:
 	integrity = MAX_INTEGRITY
 	plant_progress = 0.0
 	slide_left = 0.0
+	loose_time = 0.0
 
 
 func repair(amount: float) -> void:
@@ -47,12 +56,16 @@ func take_hit(damage: float, knockback: Vector2) -> void:
 	integrity = maxf(0.0, integrity - damage)
 	flash = 1.0
 	if damage > 0.0:
-		game.effects.float_text(position + Vector2(56, 62), "-%d" % int(damage), Color("ff6b6b"))
+		var reason := ""
+		if not planted:
+			reason = "Too late! " if Input.is_action_pressed("plant") else "Not planted! "
+		game.effects.float_text(position + Vector2(28, 62), "%s-%d" % [reason, roundi(damage)], Color("ff6b6b"), false)
 	if not planted:
 		velocity = knockback
 		slide_left = SLIDE_TIME
 	if integrity <= 0.0:
-		game.game_over("The bollard crumbled to gravel.")
+		game.game_over("The bollard crumbled to gravel.",
+			"Hold Space right before impact: a planted bollard takes hardly any damage.")
 
 
 func _physics_process(delta: float) -> void:
@@ -64,6 +77,9 @@ func _physics_process(delta: float) -> void:
 	var planting := Input.is_action_pressed("plant")
 	plant_progress = move_toward(plant_progress, 1.0 if planting else 0.0, delta / PLANT_TIME)
 	planted_time = planted_time + delta if planted and was_planted else 0.0
+	if planted and not was_planted:
+		is_rested = loose_time >= PERFECT_REST
+	loose_time = 0.0 if planted else loose_time + delta
 	if planted and not was_planted:
 		game.sfx.play("plant")
 	var direction := Vector2.ZERO
@@ -85,7 +101,8 @@ func _physics_process(delta: float) -> void:
 
 func _draw() -> void:
 	if planted:
-		draw_circle(Vector2(0, 6), 29, Color("ffd75e", 0.35))
+		# Glows for as long as a hit would be blocked perfectly.
+		draw_circle(Vector2(0, 6), 32 if is_perfect else 29, Color("7be495", 0.9) if is_perfect else Color("ffd75e", 0.35))
 		for i in 6:
 			draw_circle(Vector2(0, 6) + Vector2.from_angle(i * TAU / 6) * 25, 3.5, Color("3a3a3a"))
 	draw_circle(Vector2(4, 12), 21, Color(0, 0, 0, 0.3))

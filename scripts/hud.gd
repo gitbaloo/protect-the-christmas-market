@@ -2,6 +2,13 @@ extends Control
 ## Score bar and overlay screens.
 
 const GOLD := Color("ffd75e")
+const PINK := Color("ffb3a8")
+const NEWS := {
+	Vehicle.Kind.CAR: "Cars are coming! Stand in front of the arrows and hold Space.",
+	Vehicle.Kind.VAN: "Vans are coming! They hit harder than cars.",
+	Vehicle.Kind.TRUCK: "Trucks are coming! Only a planted bollard stops them.",
+	Vehicle.Kind.BIKE: "Motorbikes are coming! They are small, but fast.",
+}
 
 var game: Game
 var font := ThemeDB.fallback_font
@@ -40,26 +47,37 @@ func _draw() -> void:
 			_dim()
 			_centered("Game over", 260, 64, Color("ff6b6b"))
 			_centered(game.end_reason, 310, 24, Color.WHITE)
+			_centered(game.end_tip, 345, 24, PINK)
 			var best := "New record!" if game.is_record else "Best %d" % game.best
-			_centered("Score %d     %s" % [game.score, best], 375, 32, GOLD)
-			_centered("Wave %d, vehicles stopped: %d" % [game.wave, game.stopped], 415, 22, Color.WHITE)
-			_centered("Press Enter to try again", 490, 26, Color.WHITE)
+			_centered("Score %d     %s" % [game.score, best], 410, 32, GOLD)
+			_centered("Wave %d, vehicles stopped: %d" % [game.wave, game.stopped], 450, 22, Color.WHITE)
+			_centered("Press Enter to try again", 520, 26, Color.WHITE)
 			_draw_key_hints()
 
 
 func _draw_break() -> void:
-	draw_rect(Rect2(0, 330, 1280, 100), Color(0, 0, 0, 0.65))
-	if game.wave == 0:
-		_centered("Get ready!", 392, 34, GOLD)
-		return
-	_centered("Wave %d cleared!  +%d" % [game.wave, Game.WAVE_BONUS], 374, 34, GOLD)
-	var back := "One visitor is" if game.recovered == 1 else "%d visitors are" % game.recovered
-	back = back + " back on their feet" if game.recovered > 0 else ""
-	if game.flawless:
-		var line := "Nobody was hurt!  +%d     %s" % [Game.FLAWLESS_BONUS, back]
-		_centered(line.strip_edges(), 412, 24, Color("7be495"))
-	else:
-		_centered(back, 412, 24, Color.WHITE)
+	var lines := [["Get ready!", GOLD]]
+	if game.wave > 0:
+		lines = [["Wave %d cleared!  +%d" % [game.wave, Game.WAVE_BONUS], GOLD]]
+		var back := "One visitor is" if game.recovered == 1 else "%d visitors are" % game.recovered
+		back = back + " back on their feet" if game.recovered > 0 else ""
+		if game.flawless:
+			lines.append([("Nobody was hurt!  +%d     %s" % [Game.FLAWLESS_BONUS, back]).strip_edges(), Color("7be495")])
+		elif back:
+			lines.append([back, Color.WHITE])
+	if news():
+		lines.append([news(), PINK])
+	draw_rect(Rect2(0, 330, 1280, 24 + 38 * lines.size()), Color(0, 0, 0, 0.65))
+	for i in lines.size():
+		_centered(lines[i][0], 374 + 38 * i, 34 if i == 0 else 24, lines[i][1])
+
+
+## What is special about the next wave.
+func news() -> String:
+	for kind: Vehicle.Kind in NEWS:
+		if Game.FIRST_WAVES[kind] == game.wave + 1:
+			return NEWS[kind]
+	return "This is the last wave. Hold out!" if game.wave + 1 == Game.LAST_WAVE else ""
 
 
 func _draw_status() -> void:
@@ -82,13 +100,12 @@ func _draw_title() -> void:
 	_centered("Islamist terrorists are trying to ram vehicles into the crowd.", 270, 24, Color.WHITE)
 	_centered("You are a concrete bollard. Hold out for %d waves, until Christmas Eve." % Game.LAST_WAVE, 302, 24, Color.WHITE)
 	_centered("Move with WASD or the arrow keys", 360, 24, Color.WHITE)
-	_centered("Hold Space to plant yourself. Do it right before impact and it repairs you!", 394, 24, Color.WHITE)
+	_centered("Hold Space to plant. A perfect block, right before impact, repairs you and helps the hurt", 394, 24, Color.WHITE)
 	_centered("Arrows show where vehicles will come from, and light up until they arrive", 428, 24, Color.WHITE)
-	_centered("Big red arrows mean a truck: only a planted bollard stops it", 462, 24, Color("ffb3a8"))
-	_centered("Mulled wine repairs you, gingerbread hearts bring back hurt visitors", 496, 24, Color.WHITE)
-	_centered("Press Enter to start", 560, 32, GOLD)
+	_centered("Mulled wine repairs you, gingerbread hearts bring back hurt visitors", 462, 24, Color.WHITE)
+	_centered("Press Enter to start", 536, 32, GOLD)
 	if game.best > 0:
-		_centered("Best score: %d" % game.best, 600, 22, Color.WHITE)
+		_centered("Best score: %d" % game.best, 576, 22, Color.WHITE)
 	_draw_key_hints()
 
 

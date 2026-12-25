@@ -8,7 +8,7 @@ const LIFETIME := 9.0
 const REACH := 36.0
 const REPAIR := 25.0
 const POINTS := 100
-const VISITORS_HEALED := 3
+const VISITORS_HEALED := 2
 
 var game: Game
 var is_heart := false

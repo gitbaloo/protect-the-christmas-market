@@ -3,7 +3,7 @@
 The shouts also need espeak-ng; without it the existing files are kept.
 
 Run from the project folder: python3 tools/make_audio.py
-The music is "O Tannenbaum", a traditional melody in the public domain.
+The music is a medley of traditional carols, all of them in the public domain.
 """
 import array
 import math
@@ -136,56 +136,86 @@ def make_effects():
     write("over", out, -12)
 
 
-# (note, length in quarter notes); "-" is a rest. Each line is one bar in 3/4.
-MELODY = [
-    ("F5", .75), ("F5", .25), ("F5", 1.5), ("G5", .5),
-    ("A5", .75), ("A5", .25), ("A5", 1.5), ("A5", .5),
-    ("G5", .75), ("A5", .25), ("Bb5", 1), ("E5", 1),
-    ("G5", 1), ("F5", 1), ("-", .5), ("C6", .5),
-    ("C6", .75), ("A5", .25), ("D6", 1.5), ("C6", .5),
-    ("C6", .75), ("Bb5", .25), ("Bb5", 1.5), ("Bb5", .5),
-    ("Bb5", .75), ("G5", .25), ("C6", 1.5), ("Bb5", .5),
-    ("Bb5", .75), ("A5", .25), ("A5", 1), ("-", .5), ("C5", .5),
-    ("F5", .75), ("F5", .25), ("F5", 1.5), ("G5", .5),
-    ("A5", .75), ("A5", .25), ("A5", 1.5), ("A5", .5),
-    ("G5", .75), ("A5", .25), ("Bb5", 1), ("E5", 1),
-    ("G5", 1), ("F5", 1), ("-", .5), ("C5", .5),
-]
-# Bass note and chord for every bar.
-F, C7 = ("F3", ("A4", "C5")), ("C3", ("G4", "Bb4"))
-CHORDS = [F, F, C7, F, F, C7, C7, F, F, F, C7, F]
-BEAT = 60 / 96
+# Bass note and chord. The low F stays out of the way of a deep melody.
+F, F_LOW, C7 = ("F3", ("A4", "C5")), ("F3", ("F4", "A4")), ("C3", ("G4", "Bb4"))
+BB, GM = ("Bb2", ("F4", "Bb4")), ("G3", ("G4", "Bb4"))
+# Seconds per count, counts per bar, counts before the first full bar, melody, chord for every bar.
+# The melody is a list of (note, counts); "-" is a rest.
+TUNES = {
+    "O Tannenbaum": (60 / 96, 3, .5, [
+        ("C5", .5),
+        ("F5", .75), ("F5", .25), ("F5", 1.5), ("G5", .5),
+        ("A5", .75), ("A5", .25), ("A5", 1.5), ("A5", .5),
+        ("G5", .75), ("A5", .25), ("Bb5", 1), ("E5", 1),
+        ("G5", 1), ("F5", 1), ("-", .5), ("C6", .5),
+        ("C6", .75), ("A5", .25), ("D6", 1.5), ("C6", .5),
+        ("C6", .75), ("Bb5", .25), ("Bb5", 1.5), ("Bb5", .5),
+        ("Bb5", .75), ("G5", .25), ("C6", 1.5), ("Bb5", .5),
+        ("Bb5", .75), ("A5", .25), ("A5", 1), ("-", .5), ("C5", .5),
+        ("F5", .75), ("F5", .25), ("F5", 1.5), ("G5", .5),
+        ("A5", .75), ("A5", .25), ("A5", 1.5), ("A5", .5),
+        ("G5", .75), ("A5", .25), ("Bb5", 1), ("E5", 1),
+        ("G5", 1), ("F5", 1), ("-", .5),
+    ], [F, F, C7, F, F, C7, C7, F, F, F, C7, F]),
+    "Ihr Kinderlein, kommet": (60 / 96, 2, .5, [
+        ("C6", .5),
+        ("C6", 1), ("A5", .5), ("C6", .5), ("C6", 1), ("A5", .5), ("C6", .5),
+        ("Bb5", 1), ("G5", .5), ("Bb5", .5), ("A5", 1), ("-", .5), ("C6", .5),
+        ("C6", 1), ("A5", .5), ("C6", .5), ("C6", 1), ("A5", .5), ("C6", .5),
+        ("Bb5", 1), ("G5", .5), ("Bb5", .5), ("A5", 1), ("-", .5), ("A5", .5),
+        ("G5", 1), ("G5", .5), ("G5", .5), ("Bb5", 1), ("Bb5", .5), ("Bb5", .5),
+        ("A5", 1), ("A5", .5), ("A5", .5), ("D6", 1), ("-", .5), ("D6", .5),
+        ("C6", 1), ("C6", .5), ("C6", .5), ("F6", 1), ("C6", .5), ("A5", .5),
+        ("Bb5", 1), ("G5", .5), ("E5", .5), ("F5", 1.5),
+    ], [F, F, C7, F, F, F, C7, F, C7, C7, F, BB, F, F, C7, F]),
+    "Leise rieselt der Schnee": (60 / 132, 3, 0, [
+        ("A5", 2), ("A5", 1), ("G5", 1), ("A5", 1), ("G5", 1), ("F5", 5), ("-", 1),
+        ("F5", 2), ("D5", 1), ("F5", 1), ("E5", 1), ("D5", 1), ("C5", 5), ("-", 1),
+        ("G5", 1), ("Gb5", 1), ("G5", 1), ("Bb5", 1), ("A5", 1), ("G5", 1), ("F5", 5), ("-", 1),
+        ("G5", 1.5), ("D5", .5), ("D5", 1), ("E5", 1), ("D5", 1), ("E5", 1), ("F5", 5), ("-", 1),
+    ], [F_LOW, C7, F_LOW, F_LOW, BB, BB, F_LOW, F_LOW, C7, C7, F_LOW, F_LOW, GM, C7, F_LOW, F_LOW]),
+}
 VERSES = 2
+PAUSE = 1.2  # seconds between two tunes
 
 
 def make_music():
-    total = len(CHORDS) * 3 * VERSES
-    strikes = []  # (beat, note, gain left, gain right)
-    for verse in range(VERSES):
-        beat = verse * len(CHORDS) * 3
-        for name, length in MELODY:
-            if name != "-":
-                strikes.append((beat, name, 0.42, 0.5))
-                if verse == 1:  # second time round with a sparkle an octave higher
-                    strikes.append((beat, name[:-1] + str(int(name[-1]) + 1), 0.0, 0.12))
-            beat += length
-        for bar, (bass, chord) in enumerate(CHORDS):
-            beat = (verse * len(CHORDS) + bar) * 3
-            strikes.append((beat, bass, 0.34, 0.26))
-            strikes += [(beat + offset, name, 0.15, 0.1) for offset in (1, 2) for name in chord]
+    strikes = []  # (sample, note, gain left, gain right)
+    total = 0
+    for seconds, bar_length, upbeat, melody, chords in TUNES.values():
+        for verse in range(VERSES):
+            def strike(count, name, gain_left, gain_right):
+                strikes.append((total + round(count * seconds * RATE), name, gain_left, gain_right))
 
-    left, right = silence(total * BEAT), silence(total * BEAT)
+            count = 0
+            for name, length in melody:
+                if name != "-":
+                    strike(count, name, 0.42, 0.5)
+                    if verse == 1:  # second time round with a sparkle an octave higher
+                        strike(count, name[:-1] + str(int(name[-1]) + 1), 0.0, 0.12)
+                count += length
+            assert count == len(chords) * bar_length
+            for bar, (bass, chord) in enumerate(chords):
+                start = upbeat + bar * bar_length
+                strike(start, bass, 0.34, 0.26)
+                for offset in range(1, bar_length):
+                    for name in chord:
+                        strike(start + offset, name, 0.15, 0.1)
+            total += round(count * seconds * RATE)
+        total += int(PAUSE * RATE)
+
+    left, right = silence(total / RATE), silence(total / RATE)
     bells = {name: bell(pitch(name)) for name in {strike[1] for strike in strikes}}
-    for beat, name, gain_left, gain_right in strikes:
+    for start, name, gain_left, gain_right in strikes:
         # Striking a note again damps it first. Otherwise the two can cancel each other out.
-        again = min((other[0] - beat) % total or total for other in strikes if other[1] == name)
-        samples = bells[name][:int(again * BEAT * RATE)]
+        again = min((other[0] - start) % total or total for other in strikes if other[1] == name)
+        samples = bells[name][:again]
         fade = int(0.005 * RATE)
         for i in range(fade):
             samples[-1 - i] *= i / fade
         # The end rings on into the start.
-        add(left, samples, beat * BEAT, gain_left, wrap=True)
-        add(right, samples, beat * BEAT, gain_right, wrap=True)
+        add(left, samples, start / RATE, gain_left, wrap=True)
+        add(right, samples, start / RATE, gain_right, wrap=True)
     # Twice in a row through the echo, and only the second half is kept, so that the loop has no seam.
     peak = max(max(map(abs, left)), max(map(abs, right)))
     path = os.path.join(OUT, "music.tmp.wav")
